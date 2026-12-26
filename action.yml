@@ -1,0 +1,58 @@
+name: "RemMap Trace Audit"
+description: "Offline auditor for AI agent traces (OTLP GenAI, OpenInference, Langfuse, LangSmith) with cost attribution, loop/retry detection, secret scrubbing, and SARIF 2.1.0 output."
+author: "RemMap"
+branding:
+  icon: "activity"
+  color: "blue"
+inputs:
+  path:
+    description: "Trace export file (.json, .jsonl, .ndjson, .gz) or directory to audit"
+    required: true
+  input-format:
+    description: "Input format: auto, otlp, openinference, langfuse, langsmith"
+    required: false
+    default: "auto"
+  pricing-file:
+    description: "Optional JSON file overriding model token pricing (USD per 1M tokens)"
+    required: false
+    default: ""
+  max-trace-cost:
+    description: "Maximum allowed USD cost per trace (default: 1.00)"
+    required: false
+    default: ""
+  max-total-cost:
+    description: "Optional maximum allowed total USD cost across all traces"
+    required: false
+    default: ""
+  baseline:
+    description: "Optional baseline JSON file to suppress known findings"
+    required: false
+    default: ""
+  fail-on:
+    description: "Minimum severity to fail CI: error, warning, info, none"
+    required: false
+    default: "error"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 report"
+    required: false
+    default: ""
+  html-file:
+    description: "Optional path to write standalone HTML report"
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - name: Run remmap-trace-audit
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FORMAT: ${{ inputs.input-format }}
+        INPUT_PRICING_FILE: ${{ inputs.pricing-file }}
+        INPUT_MAX_TRACE_COST: ${{ inputs.max-trace-cost }}
+        INPUT_MAX_TOTAL_COST: ${{ inputs.max-total-cost }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_HTML_FILE: ${{ inputs.html-file }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/action-run.sh"

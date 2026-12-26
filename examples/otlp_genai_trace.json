@@ -1,0 +1,116 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "support-agent"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "genai.agent"
+          },
+          "spans": [
+            {
+              "traceId": "trace-otlp-001",
+              "spanId": "span-root",
+              "name": "invoke_agent",
+              "startTimeUnixNano": "1735000000000000000",
+              "endTimeUnixNano": "1735000004000000000",
+              "status": {
+                "code": "STATUS_CODE_OK"
+              },
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "trace-otlp-001",
+              "spanId": "span-llm-1",
+              "parentSpanId": "span-root",
+              "name": "chat gpt-4.1",
+              "startTimeUnixNano": "1735000000100000000",
+              "endTimeUnixNano": "1735000001800000000",
+              "status": {
+                "code": "STATUS_CODE_OK"
+              },
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.system",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-4.1"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "1450"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "320"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "900"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "name": "gen_ai.user.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "Summarize order status #1042."
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "gen_ai.assistant.message",
+                  "attributes": [
+                    {
+                      "key": "content",
+                      "value": {
+                        "stringValue": "Order #1042 shipped via ground."
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

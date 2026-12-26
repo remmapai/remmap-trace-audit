@@ -1,0 +1,32 @@
+{
+  "traces": [
+    {
+      "id": "trace-lf-001",
+      "name": "docs-qa",
+      "observations": [
+        {
+          "id": "lf-obs-1",
+          "traceId": "trace-lf-001",
+          "type": "GENERATION",
+          "name": "answer-synthesis",
+          "model": "gemini-2.5-flash",
+          "level": "DEFAULT",
+          "startTime": "2026-12-20T11:00:00Z",
+          "endTime": "2026-12-20T11:00:01.200Z",
+          "usage": {
+            "input": 1800,
+            "output": 260,
+            "cached_tokens": 1000
+          },
+          "input": [
+            {
+              "role": "user",
+              "content": "How do I configure SARIF output?"
+            }
+          ],
+          "output": "Pass --format sarif --output report.sarif."
+        }
+      ]
+    }
+  ]
+}
