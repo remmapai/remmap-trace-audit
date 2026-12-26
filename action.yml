@@ -6,10 +6,10 @@ branding:
   color: "blue"
 inputs:
   path:
-    description: "Trace export file (.json, .jsonl, .ndjson, .gz) or directory to audit"
+    description: "Trace export file (.json, .jsonl, .ndjson, .pb, .proto, .bin, .otlp, .gz) or directory to audit"
     required: true
   input-format:
-    description: "Input format: auto, otlp, openinference, langfuse, langsmith"
+    description: "Input format: auto, otlp, otlp-protobuf, openinference, langfuse, langsmith, jaeger, datadog, crewai, autogen"
     required: false
     default: "auto"
   pricing-file:
@@ -22,6 +22,10 @@ inputs:
     default: ""
   max-total-cost:
     description: "Optional maximum allowed total USD cost across all traces"
+    required: false
+    default: ""
+  allowed-domains:
+    description: "Optional comma-separated trusted domains for outbound tool exfiltration checks"
     required: false
     default: ""
   baseline:
@@ -51,6 +55,7 @@ runs:
         INPUT_PRICING_FILE: ${{ inputs.pricing-file }}
         INPUT_MAX_TRACE_COST: ${{ inputs.max-trace-cost }}
         INPUT_MAX_TOTAL_COST: ${{ inputs.max-total-cost }}
+        INPUT_ALLOWED_DOMAINS: ${{ inputs.allowed-domains }}
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}

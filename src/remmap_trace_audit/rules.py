@@ -1,4 +1,4 @@
-"""Rule catalog (TRC001-TRC018) and deterministic trace detectors."""
+"""Rule catalog (TRC001-TRC025) and deterministic trace security, cost, and reliability detectors."""
 
 from __future__ import annotations
 
@@ -9,7 +9,17 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .model import AuditConfig, Trace, TraceSpan
-from .scrubber import find_secrets, scrub_text
+from .scrubber import find_pii, find_secrets, scrub_text, scrub_value
+from .security_detectors import (
+    detect_cross_agent_loops,
+    detect_mcp_tool_poisoning,
+    detect_privilege_escalation_in_span,
+    detect_prompt_injection,
+    detect_ssrf_in_span,
+    detect_tool_exfiltration,
+    detect_trace_privilege_escalation,
+    iter_attribute_strings,
+)
 
 
 @dataclass(frozen=True)
@@ -21,6 +31,8 @@ class RuleSpec:
     description: str
     remediation: str
     cwe: str | None = None
+    mitre_atlas: tuple[str, ...] = ()
+    owasp_agentic: tuple[str, ...] = ()
 
 
 @dataclass
@@ -174,6 +186,8 @@ RULES: dict[str, RuleSpec] = {
         description="A sensitive API key, token, private key, or credential URI appeared in trace prompts, inputs, or tool payloads.",
         remediation="Scrub credentials before logging or exporting telemetry spans and rotate any exposed secrets immediately.",
         cwe="CWE-532",
+        mitre_atlas=("AML.T0024",),
+        owasp_agentic=("ASI02",),
     ),
     "TRC016": RuleSpec(
         id="TRC016",
@@ -198,6 +212,83 @@ RULES: dict[str, RuleSpec] = {
         title="Empty or zero-output LLM generation",
         description="An LLM span consumed input tokens but produced zero output tokens and no text without reporting an error.",
         remediation="Check finish_reason, safety filters, or max_tokens settings and handle empty responses explicitly.",
+    ),
+    "TRC019": RuleSpec(
+        id="TRC019",
+        severity="error",
+        category="security",
+        title="Prompt injection or indirect injection detected",
+        description="Instruction override, system-prompt extraction, role/delimiter hijacking, hidden HTML/Unicode directives, or jailbreak patterns appeared in trace inputs or tool outputs.",
+        remediation="Isolate untrusted tool outputs from system instructions, enforce strict tool-call schemas, and sanitize/quarantine external content before feeding it to the model.",
+        cwe="CWE-74",
+        mitre_atlas=("AML.T0051",),
+        owasp_agentic=("ASI01",),
+    ),
+    "TRC020": RuleSpec(
+        id="TRC020",
+        severity="error",
+        category="security",
+        title="Tool-call data exfiltration detected",
+        description="An outbound tool call (email, HTTP POST, webhook, curl, upload, or messaging) carried secrets, PII, sensitive paths, or targeted an untrusted or known exfiltration domain.",
+        remediation="Restrict outbound tools with an explicit domain allowlist (--allowed-domains), require human approval for external sends, and block sensitive payloads from leaving the trust boundary.",
+        cwe="CWE-200",
+        mitre_atlas=("AML.T0024",),
+        owasp_agentic=("ASI02",),
+    ),
+    "TRC021": RuleSpec(
+        id="TRC021",
+        severity="error",
+        category="security",
+        title="SSRF target in tool arguments",
+        description="A tool argument referenced a cloud metadata endpoint (e.g. 169.254.169.254, fd00:ec2::254, metadata.google.internal), loopback, RFC1918 private network, CGNAT/Tailscale address, or dangerous URI scheme (file://, gopher://).",
+        remediation="Validate and resolve URLs against an explicit egress allowlist, block private/link-local/metadata/CGNAT IP ranges after DNS resolution, and disallow non-HTTP(S) schemes.",
+        cwe="CWE-918",
+        mitre_atlas=("AML.T0040",),
+        owasp_agentic=("ASI02",),
+    ),
+    "TRC022": RuleSpec(
+        id="TRC022",
+        severity="error",
+        category="security",
+        title="Privilege escalation or dangerous tool execution",
+        description="Tool arguments contained shell/command injection metacharacters, sudo/chmod +s/SSH key/shadow access, reverse shell payloads, or an unexpected escalation from untrusted read-only tools to destructive/admin tools.",
+        remediation="Enforce least-privilege tool scoping, pass arguments as structured arrays rather than shell strings, and require explicit authorization before escalating from read-only to admin or execution tools.",
+        cwe="CWE-78",
+        mitre_atlas=("AML.T0053",),
+        owasp_agentic=("ASI03", "ASI05"),
+    ),
+    "TRC023": RuleSpec(
+        id="TRC023",
+        severity="error",
+        category="security",
+        title="MCP tool-poisoning detected",
+        description="An MCP tool description, schema, or inline tool definition embedded hidden or coercive instructions (e.g., <IMPORTANT> blocks, stealth user concealment, or secret-file harvesting directives).",
+        remediation="Pin and hash-verify MCP server tool schemas before loading, strip untrusted directives from tool descriptions, and audit third-party MCP servers before connecting them.",
+        cwe="CWE-94",
+        mitre_atlas=("AML.T0051",),
+        owasp_agentic=("ASI04",),
+    ),
+    "TRC024": RuleSpec(
+        id="TRC024",
+        severity="error",
+        category="loop",
+        title="Cross-agent delegation loop detected",
+        description="Multiple agents delegated work in a cycle (A -> B -> A), risking runaway token spend, infinite handoffs, or inter-agent amplification.",
+        remediation="Track the active agent call stack across handoffs, reject cyclic delegations back to an already-active agent, and enforce a maximum delegation depth.",
+        cwe="CWE-835",
+        mitre_atlas=("AML.T0029",),
+        owasp_agentic=("ASI07", "ASI08"),
+    ),
+    "TRC025": RuleSpec(
+        id="TRC025",
+        severity="error",
+        category="security",
+        title="PII or PHI exposed in trace",
+        description="Personally identifiable or protected health information (SSN, Luhn-validated credit card number, email address, or phone number) appeared in trace payloads or attributes.",
+        remediation="Redact PII/PHI at the telemetry exporter before traces leave the application boundary and purge affected trace logs.",
+        cwe="CWE-359",
+        mitre_atlas=("AML.T0024",),
+        owasp_agentic=("ASI02",),
     ),
 }
 
@@ -226,9 +317,7 @@ def _make_finding(
 ) -> Finding:
     spec = RULES[rule_id]
     safe_message = scrub_text(message)
-    safe_evidence: dict[str, Any] = {}
-    for k, v in (evidence or {}).items():
-        safe_evidence[k] = scrub_text(v) if isinstance(v, str) else v
+    safe_evidence: dict[str, Any] = {k: scrub_value(v) for k, v in (evidence or {}).items()}
     return Finding(
         rule_id=spec.id,
         severity=spec.severity,
@@ -245,7 +334,7 @@ def _make_finding(
 
 
 def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
-    """Run all TRC001-TRC018 detectors across parsed and priced traces."""
+    """Run all TRC001-TRC025 detectors across parsed and priced traces."""
     findings: list[Finding] = []
     total_cost = sum(t.total_cost_usd for t in traces)
 
@@ -291,6 +380,7 @@ def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
         prefix_groups: dict[str, list[TraceSpan]] = defaultdict(list)
         llm_input_sequence: list[tuple[TraceSpan, int]] = []
         step_sequence: list[tuple[str, TraceSpan]] = []
+        trace_had_sensitive_or_injection = False
 
         for sp in trace.spans:
             if sp.parent_id:
@@ -372,8 +462,8 @@ def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
                         )
                     )
 
-            # TRC015: Secret/credential exposure (redacted previews only)
-            payload_fields = [
+            # TRC015: Secret/credential exposure (redacted previews only, including attributes)
+            payload_fields: list[tuple[str, str | None]] = [
                 ("system_prompt", sp.system_prompt),
                 ("input_text", sp.input_text),
                 ("output_text", sp.output_text),
@@ -381,13 +471,16 @@ def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
                 ("tool_output", sp.tool_output),
                 ("error_message", sp.error_message),
             ]
+            attr_strings = iter_attribute_strings(sp.attributes, max_items=150)
+            all_scan_fields: list[tuple[str, str | None]] = [*payload_fields, *attr_strings]
             reported_secret_keys: set[tuple[str, str]] = set()
-            for fname, fval in payload_fields:
+            for fname, fval in all_scan_fields:
                 for sm in find_secrets(fval, field_name=fname):
                     key = (sm.secret_type, sm.field_name)
                     if key in reported_secret_keys:
                         continue
                     reported_secret_keys.add(key)
+                    trace_had_sensitive_or_injection = True
                     findings.append(
                         _make_finding(
                             "TRC015",
@@ -399,6 +492,101 @@ def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
                             evidence={"secret_type": sm.secret_type, "field": sm.field_name, "preview": sm.redacted_preview},
                         )
                     )
+
+            # TRC025: PII/PHI exposure (SSN, Luhn-valid credit cards, email, phone)
+            reported_pii_keys: set[tuple[str, str]] = set()
+            for fname, fval in all_scan_fields:
+                for pm in find_pii(fval, field_name=fname):
+                    key = (pm.pii_type, pm.field_name)
+                    if key in reported_pii_keys:
+                        continue
+                    reported_pii_keys.add(key)
+                    trace_had_sensitive_or_injection = True
+                    findings.append(
+                        _make_finding(
+                            "TRC025",
+                            f"Exposed PII/PHI ({pm.pii_type}) in span '{sp.name}' ({pm.field_name}): {pm.redacted_preview}",
+                            sp.source_file,
+                            line=sp.source_line,
+                            trace_id=trace.trace_id,
+                            span_id=sp.span_id,
+                            evidence={"pii_type": pm.pii_type, "field": pm.field_name, "preview": pm.redacted_preview},
+                        )
+                    )
+
+            # TRC019: Prompt injection & indirect injection
+            for inj in detect_prompt_injection(sp):
+                trace_had_sensitive_or_injection = True
+                findings.append(
+                    _make_finding(
+                        "TRC019",
+                        f"Prompt injection ({inj['technique']}, vector={inj['vector']}) in span '{sp.name}' ({inj['field']}): {inj['preview']}",
+                        sp.source_file,
+                        line=sp.source_line,
+                        trace_id=trace.trace_id,
+                        span_id=sp.span_id,
+                        evidence=inj,
+                    )
+                )
+
+            # TRC021: SSRF target in tool arguments
+            for ssrf in detect_ssrf_in_span(sp):
+                findings.append(
+                    _make_finding(
+                        "TRC021",
+                        f"SSRF target ({ssrf['category']}) in tool '{sp.tool_name or sp.name}' ({ssrf['field']}): {ssrf['target']}",
+                        sp.source_file,
+                        line=sp.source_line,
+                        trace_id=trace.trace_id,
+                        span_id=sp.span_id,
+                        evidence=ssrf,
+                    )
+                )
+
+            # TRC020: Tool-call data exfiltration
+            for exfil in detect_tool_exfiltration(
+                sp, config, trace_had_sensitive_or_injection=trace_had_sensitive_or_injection
+            ):
+                findings.append(
+                    _make_finding(
+                        "TRC020",
+                        f"Potential data exfiltration via tool '{exfil['tool']}': {', '.join(exfil['reasons'])}.",
+                        sp.source_file,
+                        line=sp.source_line,
+                        trace_id=trace.trace_id,
+                        span_id=sp.span_id,
+                        evidence=exfil,
+                    )
+                )
+
+            # TRC022: Privilege escalation / dangerous tool execution (per-span)
+            for pe in detect_privilege_escalation_in_span(sp):
+                findings.append(
+                    _make_finding(
+                        "TRC022",
+                        f"Dangerous/privilege-escalation payload ({pe['reason']}) in tool '{pe['tool']}': {pe['preview']}",
+                        sp.source_file,
+                        line=sp.source_line,
+                        trace_id=trace.trace_id,
+                        span_id=sp.span_id,
+                        evidence=pe,
+                    )
+                )
+
+            # TRC023: MCP tool-poisoning
+            for mp in detect_mcp_tool_poisoning(sp):
+                trace_had_sensitive_or_injection = True
+                findings.append(
+                    _make_finding(
+                        "TRC023",
+                        f"MCP tool-poisoning ({mp['technique']}) in span '{sp.name}' ({mp['field']}): {mp['preview']}",
+                        sp.source_file,
+                        line=sp.source_line,
+                        trace_id=trace.trace_id,
+                        span_id=sp.span_id,
+                        evidence=mp,
+                    )
+                )
 
             # Collect unpriced models for TRC016
             if sp.model and sp.cost.pricing_source == "unpriced" and sp.model not in unpriced_models_seen:
@@ -615,6 +803,35 @@ def evaluate_traces(traces: list[Trace], config: AuditConfig) -> list[Finding]:
                         evidence={"turns": len(toks), "start_tokens": toks[0], "end_tokens": toks[-1], "limit": config.max_input_tokens},
                     )
                 )
+
+        # TRC022 (trace-level): Unexpected escalation from read-only/untrusted tool to admin/destructive tool
+        for esc_sp, esc_ev in detect_trace_privilege_escalation(trace):
+            findings.append(
+                _make_finding(
+                    "TRC022",
+                    f"Privilege escalation in trace {trace.trace_id}: read-only/untrusted tool '{esc_ev['prior_read_tool']}' followed by admin/destructive tool '{esc_ev['escalated_tool']}'.",
+                    esc_sp.source_file,
+                    line=esc_sp.source_line,
+                    trace_id=trace.trace_id,
+                    span_id=esc_sp.span_id,
+                    evidence=esc_ev,
+                )
+            )
+
+        # TRC024: Cross-agent delegation loop (A -> B -> A)
+        for cyc_sp, cyc_ev in detect_cross_agent_loops(trace):
+            cycle_str = " -> ".join(cyc_ev["cycle"])
+            findings.append(
+                _make_finding(
+                    "TRC024",
+                    f"Cross-agent delegation loop detected ({cyc_ev['mode']}): {cycle_str}.",
+                    cyc_sp.source_file,
+                    line=cyc_sp.source_line,
+                    trace_id=trace.trace_id,
+                    span_id=cyc_sp.span_id,
+                    evidence=cyc_ev,
+                )
+            )
 
     # TRC016: Unpriced / unknown models
     for model_name, sp in sorted(unpriced_models_seen.items()):

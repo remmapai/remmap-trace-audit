@@ -140,3 +140,4 @@ class AuditConfig:
     duplicate_call_threshold: int = 3
     retry_storm_threshold: int = 3
     cycle_min_repeats: int = 2
+    allowed_domains: tuple[str, ...] = ()

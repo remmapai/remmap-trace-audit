@@ -15,7 +15,7 @@ def test_cli_list_rules_and_pricing(capsys):
     rc = cli_main(["list-rules", "--format", "json"])
     assert rc == 0
     rules = json.loads(capsys.readouterr().out)
-    assert len(rules) == 18
+    assert len(rules) == 25
 
     rc2 = cli_main(["list-pricing", "--format", "json"])
     assert rc2 == 0
@@ -110,7 +110,7 @@ def test_mcp_server_protocol_and_tools():
     # list_rules
     lr = handle_rpc_message({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_rules", "arguments": {}}})
     lr_data = json.loads(lr["result"]["content"][0]["text"])
-    assert len(lr_data["rules"]) == 18
+    assert len(lr_data["rules"]) == 25
 
     # list_pricing
     lp = handle_rpc_message({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_pricing", "arguments": {}}})

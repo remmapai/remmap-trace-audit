@@ -12,8 +12,8 @@ def _run(spans: list[TraceSpan], cfg: AuditConfig | None = None) -> list[str]:
     return [f.rule_id for f in rep.findings]
 
 
-def test_rule_catalog_has_18_rules():
-    assert len(RULES) == 18
+def test_rule_catalog_has_25_rules():
+    assert len(RULES) == 25
     for i in range(1, 19):
         assert f"TRC{i:03d}" in RULES
 

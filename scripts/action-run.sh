@@ -19,6 +19,9 @@ fi
 if [[ -n "${INPUT_MAX_TOTAL_COST:-}" ]]; then
   ARGS+=(--max-total-cost "${INPUT_MAX_TOTAL_COST}")
 fi
+if [[ -n "${INPUT_ALLOWED_DOMAINS:-}" ]]; then
+  ARGS+=(--allowed-domains "${INPUT_ALLOWED_DOMAINS}")
+fi
 if [[ -n "${INPUT_BASELINE:-}" ]]; then
   ARGS+=(--baseline "${INPUT_BASELINE}")
 fi

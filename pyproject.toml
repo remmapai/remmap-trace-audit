@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "remmap-trace-audit"
-version = "0.1.0"
-description = "Zero-dependency offline auditor for AI agent traces (OpenTelemetry GenAI OTLP, OpenInference, Langfuse, LangSmith): cost attribution, prompt-cache analysis, loop and retry-storm detection, secret scrubbing, SARIF 2.1.0, and MCP server."
+version = "0.2.0"
+description = "Zero-dependency offline security, cost, and reliability auditor for AI agent traces (OTLP JSON/Protobuf, OpenInference, Langfuse, LangSmith, Jaeger, Datadog, CrewAI, AutoGen): prompt injection, exfiltration, SSRF, privilege escalation, MCP tool-poisoning, PII/secret scrubbing, SIEM JSONL/ECS, SARIF 2.1.0, and MCP server."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

@@ -12,7 +12,7 @@ from .model import AuditConfig, Trace, TraceSpan
 from .parsers import discover_trace_files, group_spans_into_traces, parse_file, parse_text
 from .pricing import PricingEngine
 from .rules import Finding, evaluate_traces
-from .scrubber import scrub_text
+from .scrubber import scrub_text, scrub_value
 
 
 @dataclass
@@ -124,6 +124,8 @@ def _scrub_span_in_place(sp: TraceSpan) -> None:
         sp.tool_output = scrub_text(sp.tool_output)
     if sp.error_message:
         sp.error_message = scrub_text(sp.error_message)
+    if sp.attributes:
+        sp.attributes = scrub_value(sp.attributes)
 
 
 def audit_spans(
@@ -203,7 +205,7 @@ def audit_path(
 ) -> AuditReport:
     files = discover_trace_files(target)
     if not files:
-        raise ValueError(f"no trace files (.json, .jsonl, .ndjson, .gz) found in {target}")
+        raise ValueError(f"no trace files (.json, .jsonl, .ndjson, .pb, .proto, .bin, .otlp, .gz) found in {target}")
 
     all_spans: list[TraceSpan] = []
     files_meta: list[dict[str, Any]] = []

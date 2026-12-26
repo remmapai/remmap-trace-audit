@@ -29,14 +29,14 @@ def _should_fail(findings_severities: list[str], fail_on: str) -> bool:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="remmap-trace-audit",
-        description="Zero-dependency offline AI agent trace auditor (OTLP GenAI, OpenInference, Langfuse, LangSmith).",
+        description="Zero-dependency offline AI agent security, cost, and reliability trace auditor (OTLP JSON/Protobuf, OpenInference, Langfuse, LangSmith, Jaeger, Datadog, CrewAI, AutoGen).",
     )
     p.add_argument("--version", action="version", version=f"remmap-trace-audit {__version__}")
     p.add_argument("--mcp", action="store_true", help="Start offline stdio MCP server (JSON-RPC 2.0)")
 
     sub = p.add_subparsers(dest="command")
 
-    pa = sub.add_parser("audit", help="Audit a trace file (.json, .jsonl, .ndjson, .gz) or directory")
+    pa = sub.add_parser("audit", help="Audit a trace file (.json, .jsonl, .ndjson, .pb, .proto, .bin, .otlp, .gz) or directory")
     pa.add_argument("path", help="Trace file or directory to audit")
     pa.add_argument(
         "--input-format",
@@ -52,12 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--max-span-latency-ms", type=float, default=30000.0, help="Max span latency in ms (default: 30000)")
     pa.add_argument("--max-tool-output-chars", type=int, default=16000, help="Max tool output length in chars (default: 16000)")
     pa.add_argument("--max-input-tokens", type=int, default=50000, help="Max monotonic context input tokens (default: 50000)")
+    pa.add_argument("--allowed-domains", action="append", default=[], help="Comma-separated or repeatable trusted domains for outbound tools (e.g. --allowed-domains api.example.com,corp.internal)")
     pa.add_argument("--baseline", type=Path, default=None, help="Baseline JSON file to suppress known findings")
     pa.add_argument("--write-baseline", type=Path, default=None, help="Write current findings to a baseline JSON file")
     pa.add_argument("--ignore-file", type=Path, default=None, help="Ignore directives file (plain-text or JSON)")
     pa.add_argument(
         "--format",
-        choices=["text", "json", "markdown", "html", "csv", "sarif"],
+        choices=["text", "json", "markdown", "html", "csv", "sarif", "jsonl", "ecs"],
         default="text",
         help="Output report format (default: text)",
     )
@@ -69,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum finding severity to exit non-zero (default: error)",
     )
 
-    pr = sub.add_parser("list-rules", help="List all audit rules (TRC001-TRC018)")
+    pr = sub.add_parser("list-rules", help="List all audit rules (TRC001-TRC025)")
     pr.add_argument("--format", choices=["text", "json"], default="text")
 
     pp = sub.add_parser("list-pricing", help="List built-in and override model pricing rates")
@@ -99,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
                     "description": r.description,
                     "remediation": r.remediation,
                     "cwe": r.cwe,
+                    "mitre_atlas": list(r.mitre_atlas),
+                    "owasp_agentic": list(r.owasp_agentic),
                 }
                 for r in RULES.values()
             ]
@@ -133,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
                 max_span_latency_ms=args.max_span_latency_ms,
                 max_tool_output_chars=args.max_tool_output_chars,
                 max_input_tokens=args.max_input_tokens,
+                allowed_domains=tuple(
+                    d.strip().lower()
+                    for item in (args.allowed_domains or [])
+                    for d in item.split(",")
+                    if d.strip()
+                ),
             )
             report = audit_path(
                 Path(args.path),

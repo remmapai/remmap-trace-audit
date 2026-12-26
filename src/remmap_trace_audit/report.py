@@ -1,4 +1,4 @@
-"""Report formatters: text, json, markdown, standalone html, csv, and SARIF 2.1.0."""
+"""Report formatters: text, json, markdown, standalone html, csv, SARIF 2.1.0, SIEM jsonl, and ECS."""
 
 from __future__ import annotations
 
@@ -6,12 +6,13 @@ import csv
 import html
 import io
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
 from .engine import AuditReport
 from .rules import RULES
-from .scrubber import scrub_text
+from .scrubber import scrub_text, scrub_value
 
 TOOL = "remmap-trace-audit"
 SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
@@ -156,10 +157,22 @@ def format_sarif(report: AuditReport) -> str:
             "fullDescription": {"text": rule.description},
             "help": {"text": rule.remediation},
             "defaultConfiguration": {"level": SARIF_LEVEL.get(rule.severity, "warning")},
-            "properties": {"category": rule.category, "tags": ["ai-observability", rule.category]},
+            "properties": {
+                "category": rule.category,
+                "tags": [
+                    "ai-observability",
+                    rule.category,
+                    *(f"MITRE-ATLAS:{t}" for t in rule.mitre_atlas),
+                    *(f"OWASP-Agentic:{t}" for t in rule.owasp_agentic),
+                ],
+            },
         }
         if rule.cwe:
             entry["properties"]["cwe"] = rule.cwe
+        if rule.mitre_atlas:
+            entry["properties"]["mitre_atlas"] = list(rule.mitre_atlas)
+        if rule.owasp_agentic:
+            entry["properties"]["owasp_agentic"] = list(rule.owasp_agentic)
         sarif_rules.append(entry)
 
     results = []
@@ -306,6 +319,91 @@ def format_html(report: AuditReport) -> str:
 """
 
 
+
+_ECS_SEVERITY = {"error": 73, "warning": 47, "info": 21}
+
+
+def format_jsonl(report: AuditReport) -> str:
+    """SIEM-friendly NDJSON alert stream (one JSON object per finding with MITRE ATLAS / OWASP Agentic tags)."""
+    ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    lines: list[str] = []
+    for f in report.findings:
+        spec = RULES.get(f.rule_id)
+        doc: dict[str, Any] = {
+            "timestamp": ts,
+            "event_kind": "alert",
+            "tool": TOOL,
+            "tool_version": __version__,
+            "rule_id": f.rule_id,
+            "severity": f.severity,
+            "category": f.category,
+            "title": f.title,
+            "message": scrub_text(f.message),
+            "target": f.target,
+            "line": f.line,
+            "trace_id": f.trace_id,
+            "span_id": f.span_id,
+            "remediation": f.remediation,
+            "cwe": spec.cwe if spec else None,
+            "mitre_atlas": list(spec.mitre_atlas) if spec else [],
+            "owasp_agentic": list(spec.owasp_agentic) if spec else [],
+            "evidence": scrub_value(f.evidence),
+        }
+        lines.append(json.dumps(doc, separators=(",", ":")))
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
+def format_ecs(report: AuditReport) -> str:
+    """Elastic Common Schema (ECS 8.11.0) NDJSON alert stream for SIEM ingestion."""
+    ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    lines: list[str] = []
+    for f in report.findings:
+        spec = RULES.get(f.rule_id)
+        ev_cats = ["intrusion_detection", "malware"] if f.category == "security" else ["configuration"]
+        doc: dict[str, Any] = {
+            "@timestamp": ts,
+            "ecs": {"version": "8.11.0"},
+            "event": {
+                "kind": "alert",
+                "category": ev_cats,
+                "module": TOOL,
+                "severity": _ECS_SEVERITY.get(f.severity, 47),
+                "outcome": "failure" if f.severity == "error" else "unknown",
+            },
+            "log": {"level": f.severity},
+            "rule": {
+                "id": f.rule_id,
+                "name": f.title,
+                "category": f.category,
+                "description": spec.description if spec else f.title,
+            },
+            "message": scrub_text(f.message),
+            "file": {"path": f.target},
+            "labels": {
+                "cwe": (spec.cwe if spec and spec.cwe else ""),
+                "owasp_agentic": ",".join(spec.owasp_agentic) if spec else "",
+                "remediation": f.remediation,
+            },
+            "remmap": {
+                "tool": TOOL,
+                "version": __version__,
+                "line": f.line,
+                "evidence": scrub_value(f.evidence),
+            },
+        }
+        if f.trace_id:
+            doc["trace"] = {"id": f.trace_id}
+        if f.span_id:
+            doc["span"] = {"id": f.span_id}
+        if spec and spec.mitre_atlas:
+            doc["threat"] = {
+                "framework": "MITRE ATLAS",
+                "technique": {"id": list(spec.mitre_atlas)},
+            }
+        lines.append(json.dumps(doc, separators=(",", ":")))
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
 def render_report(report: AuditReport, fmt: str) -> str:
     fmt_l = fmt.lower()
     if fmt_l == "text":
@@ -320,4 +418,8 @@ def render_report(report: AuditReport, fmt: str) -> str:
         return format_csv(report)
     if fmt_l == "sarif":
         return format_sarif(report)
+    if fmt_l in ("jsonl", "ndjson"):
+        return format_jsonl(report)
+    if fmt_l == "ecs":
+        return format_ecs(report)
     raise ValueError(f"unsupported output format: {fmt}")

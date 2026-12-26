@@ -20,9 +20,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "audit_trace_text",
         "description": (
-            "Audit AI agent trace export text offline (OpenTelemetry GenAI OTLP JSON, OpenInference JSON/JSONL, "
-            "Langfuse JSON, or LangSmith JSON/JSONL). Computes USD cost, detects loops, retry storms, cache misses, "
-            "fan-out, latency outliers, and scrubs exposed secrets."
+            "Audit AI agent trace export text offline (OTLP GenAI JSON, OpenInference, Langfuse, LangSmith, "
+            "Jaeger, Datadog, CrewAI, or AutoGen). Detects prompt injection, tool exfiltration, SSRF, privilege escalation, "
+            "MCP tool-poisoning, cross-agent loops, PII/secrets, cost spikes, and cache misses."
         ),
         "inputSchema": {
             "type": "object",
@@ -31,13 +31,15 @@ TOOLS: list[dict[str, Any]] = [
                 "format": {"type": "string", "enum": _FORMAT_ENUM, "default": "auto"},
                 "max_trace_cost": {"type": "number", "description": "Maximum USD cost per trace (default 1.00)"},
                 "max_total_cost": {"type": "number", "description": "Optional maximum total USD cost"},
+                "allowed_domains": {"type": "array", "items": {"type": "string"}, "description": "Trusted outbound domains for exfiltration detection"},
+                "allowed_domains": {"type": "array", "items": {"type": "string"}, "description": "Trusted outbound domains for exfiltration detection"},
             },
             "required": ["trace_text"],
         },
     },
     {
         "name": "audit_trace_file",
-        "description": "Audit a local trace export file (.json, .jsonl, .ndjson, .gz) or directory offline.",
+        "description": "Audit a local trace export file (.json, .jsonl, .ndjson, .pb, .proto, .bin, .otlp, .gz) or directory offline.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -52,7 +54,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_rules",
-        "description": "List the remmap-trace-audit rule catalog (TRC001-TRC018).",
+        "description": "List the remmap-trace-audit rule catalog (TRC001-TRC025).",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -69,6 +71,12 @@ def _build_config(args: dict[str, Any]) -> AuditConfig:
         cfg.max_trace_cost_usd = float(args["max_trace_cost"])
     if args.get("max_total_cost") is not None:
         cfg.max_total_cost_usd = float(args["max_total_cost"])
+    if args.get("allowed_domains"):
+        raw = args["allowed_domains"]
+        if isinstance(raw, str):
+            cfg.allowed_domains = tuple(d.strip().lower() for d in raw.split(",") if d.strip())
+        elif isinstance(raw, list):
+            cfg.allowed_domains = tuple(str(d).strip().lower() for d in raw if str(d).strip())
     return cfg
 
 
