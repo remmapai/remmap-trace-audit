@@ -1,3 +1,15 @@
+> **Archived — Consolidated into Flagship [remmapai/remmap](https://github.com/remmapai/remmap) (`v0.12.0+`)**
+>
+> Full rule parity (TRC001-TRC026) now ships directly inside flagship **RemMap** under the modular `ai-security` module via `remmap trace` (plus unified `remmap scan` and MCP server tools).
+>
+> Install flagship RemMap instead:
+> ```bash
+> pip install remmap
+> remmap trace .
+> ```
+
+---
+
 # remmap-trace-audit
 
 Zero-dependency offline security, cost, and reliability auditor for AI agent traces. Detect prompt injection, tool-call data exfiltration, SSRF, privilege escalation, MCP tool-poisoning, cross-agent delegation loops, PII/PHI and secret leaks, cost spikes, prompt-cache misses, and retry storms locally—with zero SaaS upload.
